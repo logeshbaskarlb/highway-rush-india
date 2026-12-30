@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Highway Rush India • East Coast Road</title>
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none}
+body{margin:0;background:#171632;color:white;font:700 14px Arial;overflow:hidden}
+canvas{width:100%;height:100%;position:fixed;inset:0}
+header,footer,section{position:fixed;display:flex;align-items:center;gap:10px}
+header{top:0;width:100%;padding:16px;background:linear-gradient(#141630ad,transparent);justify-content:space-between;font-variant-numeric:tabular-nums}
+button{border:1px solid #ffffff55;border-radius:14px;background:#10152bc9;color:white;font:bold 16px Arial;padding:14px;cursor:pointer}
+button:active,button:hover{color:#ffdb62;border-color:#ffdb62}
+footer{bottom:3%;width:100%;justify-content:center}
+footer button{min-width:60px;height:58px}
+section{top:7%;width:100%;flex-direction:column;text-align:center;text-shadow:0 3px 10px #441c4e88}
+h1{font:italic 1000 clamp(38px,9vmin,100px)/.94 Arial;margin:0;letter-spacing:-.06em;text-shadow:3px 5px #281e43}
+em{color:#ffda52}
+small{letter-spacing:.25em;background:#222043;padding:7px 14px;border-radius:6px}
+#go{background:#ffda52;color:#241937;border:0;padding:15px 36px;box-shadow:0 5px #ac492b}
+[hidden]{display:none}
+@media(max-height:500px){section{top:2%;gap:6px}footer{justify-content:space-between;padding:0 10px}footer button{min-width:45px;height:45px;padding:8px}}
+</style>
+<canvas></canvas>
+<header hidden><span id="stats"></span><span id="points"></span><button id="pause">Ⅱ</button></header>
+<section><small>CHENNAI &nbsp; / &nbsp; ECR 01</small><h1>HIGHWAY<br><em>RUSH INDIA</em></h1><span id="info">Endless ride • Close passes earn coins</span><button id="go">START RIDE ➜</button></section>
+<footer><button data-k="ArrowLeft">◀</button><button data-k="ArrowRight">▶</button><button data-k="ArrowDown">Brake</button><button data-k="Space">Nitro</button></footer>
+<script>
+const $=s=>document.querySelector(s), canvas=$('canvas'), c=canvas.getContext('2d')
+let w,h,H,X,R,mode='ready',x=0,d=0,v=0,n=100,coins=0,best=0,lean=0,boost=false
+let traffic=[],keys={},last=0
+try{best=Number(localStorage.ecrBest)||0}catch{}
+function resize(){
+ w=canvas.width=innerWidth; h=canvas.height=innerHeight
+ H=h*.37;X=w/2;R=Math.min(w*.52,h*.8)
+}
+onresize=resize;resize()
+function reset(){
+ x=d=v=coins=lean=0;n=100;boost=false
+ traffic=Array.from({length:8},(_,i)=>({z:52+i*44,lane:[0,-1,1][i%3],type:i%4}))
+}
+reset()
+function toggle(){
+ if(mode==='ride'){mode='paused';keys={};$('#info').textContent=Math.floor(d)+' m • Ride paused';$('#go').textContent='RESUME ➜'}
+ else{if(mode!=='paused')reset();mode='ride'}
+ $('section').hidden=mode==='ride';$('header').hidden=mode!=='ride'
+}
+$('#go').onclick=$('#pause').onclick=toggle
+onkeydown=e=>{
+ if(!['ArrowLeft','ArrowRight','ArrowDown','Space','Enter','KeyP','Escape'].includes(e.code))return
+ e.preventDefault()
+ if(!e.repeat&&(['Enter','KeyP','Escape'].includes(e.code)))toggle()
+ else keys[e.code]=true
+}
+onkeyup=e=>keys[e.code]=false
+onblur=()=>{keys={};if(mode==='ride')toggle()}
+for(const b of document.querySelectorAll('footer button')){
+ b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys[b.dataset.k]=true}
+ b.onlostpointercapture=()=>keys[b.dataset.k]=false
+ b.oncontextmenu=e=>e.preventDefault()
+}
+function tick(dt){
+ const steer=+!!keys.ArrowRight-!!keys.ArrowLeft
+ lean+=(steer-lean)*Math.min(1,dt*10)
+ x=Math.max(-1.23,Math.min(1.23,x+steer*dt*2.35))
+ boost=keys.Space&&n>0&&!keys.ArrowDown
+ n=Math.max(0,Math.min(100,n+dt*(boost?-32:keys.Space?0:7)))
+ const target=keys.ArrowDown?48:boost?205:Math.min(160,103+d/45)
+ v+=(target-v)*dt*1.8;d+=dt*v/3.6
+ for(const car of traffic){
+  car.z-=dt*(v-32)/3.6
+  const gap=Math.abs(car.lane-x)
+  if(Math.abs(car.z)<2.6&&gap<.42){
+   mode='over';best=Math.max(best,Math.floor(d))
+   try{localStorage.ecrBest=best}catch{}
+   $('#info').textContent=Math.floor(d)+' m • '+coins+' coins • Best '+best+' m'
+   $('#go').textContent='RIDE AGAIN ➜';$('section').hidden=false;$('header').hidden=true;keys={};return
+  }
+  if(car.z< -2.6&&!car.passed){coins+=gap<.78?5:1;car.passed=true}
+  if(car.z< -8){car.z+=352;car.lane=Math.floor(Math.random()*3)-1;car.passed=false}
+ }
+ $('#stats').textContent=Math.round(v)+' km/h · '+Math.floor(d)+' m'
+ $('#points').textContent='● '+coins+'  ⚡ '+Math.floor(n)+'%'
+}
+function box(color,a,b,u,j){c.fillStyle=color;c.fillRect(a,b,u,j)}
+function poly(color,...p){
+ c.fillStyle=color;c.beginPath()
+ for(let i=0;i<p.length;i+=2)c.lineTo(p[i],p[i+1])
+ c.fill()
+}
+function oval(color,a,b,u,j){c.fillStyle=color;c.beginPath();c.ellipse(a,b,u,j,0,0,7);c.fill()}
+const ink='#181934',gold='#ffc240'
+function vehicle({z,lane,type}){
+ const q=11/(11+z),s=R*q/170
+ c.save();c.translate(X+R*q*lane*2/3,H+h*.43*q);c.scale(s,s)
+ const tall=[50,76,95,46][type],paint=['#60bece',gold,'#f16842','#f2e2d3'][type]
+ oval('#14102a88',0,0,41,6)
+ for(let i of [-1,1])box(ink,i*24-6,-14,12,16)
+ box(paint,-32,-tall,64,tall-7);box(type===1?ink:'#273753',-30,-tall+3,60,tall-31)
+ poly('#53607a',-26,-tall+6,18,-tall+6,-4,-32,-26,-32)
+ box(ink,-32,-12,64,6);box(gold,-9,-18,18,7)
+ for(let i of [-1,1])box('#fa2946',i*24-6,-23,12,9)
+ if(type===2){c.fillStyle='white';c.font='bold 8px Arial';c.textAlign='center';c.fillText('CHENNAI',0,-82)}
+ c.restore()
+}
+function rider(){
+ c.save();c.translate(X+R*x*2/3,h*.8);let s=Math.min(h/680,w/400);c.scale(s,s)
+ oval('#130d2588',0,0,45,7);c.rotate(lean*.22)
+ if(boost&&mode==='ride')for(let i of [-1,1])poly('#52faff',i*20,-18,i*30,-18,i*27,35+Math.random()*25)
+ box('#111322',-13,-54,26,57);box('#373448',-5,-46,10,46)
+ for(let i of [-1,1]){
+  box(ink,i*26-6,-85,12,68);box('#a1aec1',i*25-6,-39,12,20)
+  box(ink,i*42-6,-95,12,11)
+ }
+ poly('#e94434',-39,-94,-21,-109,21,-109,39,-94,24,-51,-24,-51)
+ poly(ink,-29,-96,0,-83,29,-96,20,-58,-20,-58)
+ poly('#ffbd3b',-30,-81,0,-68,30,-81,0,-75)
+ oval(ink,0,-119,23,24);oval('#ffbc32',0,-123,21,21)
+ box(ink,-6,-144,12,38);box('#fff3d4',-2,-144,4,32)
+ poly('#db3027',-32,-61,32,-61,15,-33,-15,-33)
+ box('#ffded0',-18,-54,36,6);box('white',-12,-41,24,9)
+ c.restore()
+}
+function draw(){
+ const sky=c.createLinearGradient(0,0,0,H)
+ sky.addColorStop(0,'#554487');sky.addColorStop(.65,'#f27f79');sky.addColorStop(1,'#ffcf86')
+ box(sky,0,0,w,H+1);oval('#ffe297',w*.76,H*.73,H*.22,H*.22)
+ box('#45a8b0',0,H,w,h);box('#d99969',0,H,X,h)
+ for(let i=0;i<X;i+=22){
+  const y=H-15-35*Math.sin(i*35)**2
+  box('#815376',i,y,21,H-y)
+  for(let j=y+5;j<H;j+=10)box('#ffbc79',i+5,j,5,4)
+ }
+ for(let i=0;i<16;i++)box('#ffd89a',w*.75+Math.sin(i*31)*40,H+i*4,45,2)
+ const Y=q=>H+h*.43*q
+ function strip(color,a,b,p,q){
+  poly(color,X+R*a*p,Y(p),X+R*b*p,Y(p),X+R*b*q,Y(q),X+R*a*q,Y(q))
+ }
+ strip('#34334b',-1,1,0,1.6)
+ for(let i of [-1,1])strip('#ffdc90',i*.96,i*.975,0,1.6)
+ for(let i=50;i>=0;i--){
+  let z=i*8-d%8
+  if(z< -4)continue
+  let q=11/(11+z),p=11/(15+z)
+  for(let side of [-1,1]){
+   strip('#fff1dc',side*.32,side*.345,p,q)
+   strip('#f16a44',side,side*1.07,p,q)
+   strip('#fff4dc',side,side*1.07,11/(19+z),p)
+  }
+ }
+ for(let i=18;i>=0;i--){
+  let z=i*21-d%21
+  if(z< -4)continue
+  const q=11/(11+z)
+  for(let side of [-1,1]){
+   c.save();c.translate(X+R*1.18*q*side,Y(q));c.scale(q*h/650,q*h/650)
+   if(side===-1&&(i+Math.floor(d/21))%4===1){
+    box(ink,-5,-150,10,150);box('white',-74,-176,148,53);box('#11685c',-71,-173,142,47)
+    c.fillStyle='white';c.font='bold 18px Arial';c.textAlign='center';c.fillText('Chennai ↑',0,-143)
+   }else{
+    poly('#53314b',-8,0,7,0,17,-170,10,-170)
+    c.translate(13,-167)
+    for(let k=0;k<7;k++){c.rotate(.85);poly(k%2?'#154652':'#256361',0,0,30,-21,68,-8,91,17,42,1)}
+   }
+   c.restore()
+  }
+ }
+ traffic.slice().sort((a,b)=>b.z-a.z).forEach(vehicle)
+ rider()
+}
+function frame(now){
+ if(mode==='ride')tick(Math.min(.05,(now-last)/1000))
+ last=now;draw();requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script>
+</html>
