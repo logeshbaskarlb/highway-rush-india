@@ -8,6 +8,8 @@ const elements = {},
 const document = {
   querySelector: (k) =>
     (elements[k] ??= {
+      selectedIndex: 0,
+      style: {},
       getContext: () => ({ fillText: noop, fillRect: noop }),
     }),
   querySelectorAll: () => [],
@@ -59,6 +61,31 @@ for(const width of [360,1366]){
  }
  mode='ready';reset()
 }
+for(let i=0;i<5;i++){
+ select('#route').selectedIndex=i;select('#weather').selectedIndex=i
+ configure();draw()
+ assert.equal(rain.visible,i===3);assert.equal(headlight.visible,i===2)
+ assert.equal(route,i)
+}
+function startRun(index){
+ mode='ready';select('#race').selectedIndex=index;configure();toggle()
+ assert.equal(mode,'ride')
+}
+startRun(4);keys.KeyW=true
+for(let i=0;i<900;i++)tick(1/90)
+assert(lift>.4&&d>100);draw();assert(cars.every(car=>!car.visible))
+startRun(1);elapsed=59.999;tick(.01);assert.equal(mode,'over')
+assert($('#info').textContent.includes('Time up'))
+startRun(1);d=1500;tick(.01);assert($('#info').textContent.includes('won'))
+startRun(2);lead=.01;elapsed=10;tick(.01);assert($('#info').textContent.includes('Caught'))
+startRun(2);d=2000;tick(.01);assert($('#info').textContent.includes('escaped'))
+for(let i=0;i<5;i++){
+ startRun(3);assert.equal(route,i);d=distances[i];tick(.01)
+ assert.equal(mode,'over');assert.equal(stage,i+1);assert.equal(JSON.parse(localStorage.rush).stage,stage)
+}
+startRun(0);traffic[0].z=90;traffic[0].dest=0;traffic[0].decided=true
+tick(.01);assert(traffic[0].lane>-1&&traffic[0].lane<0)
+window.onblur();assert.equal(mode,'paused')
 `;
 const source = fs
   .readFileSync('game.ts', 'utf8')
@@ -71,6 +98,7 @@ const code = require('esbuild').buildSync({
 }).outputFiles[0].text;
 require('node:vm').runInNewContext(code, {
   AbortController,
+  performance,
   document,
   window,
   Renderer,

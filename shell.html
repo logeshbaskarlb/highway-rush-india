@@ -20,8 +20,36 @@ small{letter-spacing:.25em;background:#222043;padding:7px 14px;border-radius:6px
 #go{background:#ffda52;color:#241937;border:0;padding:15px 36px;box-shadow:0 5px #ac492b}
 [hidden]{display:none}
 @media(max-height:500px){section{top:2%;gap:6px}footer{justify-content:space-between;padding:0 10px}footer button{min-width:45px;height:45px;padding:8px}}
+body{font-family:system-ui,sans-serif}
+section{top:50%;left:5%;transform:translateY(-50%);width:min(380px,90%);max-height:96%;overflow:auto;touch-action:pan-y;background:linear-gradient(140deg,#0d1731f5,#16203de0);border:1px solid #ffffff36;border-radius:22px;padding:22px;box-shadow:0 18px 60px #07132955;animation:enter .28s ease-out}
+@keyframes enter{from{opacity:0;margin-left:-12px}}
+section *,select{touch-action:pan-y}
+h1{font-size:clamp(34px,6.5vh,58px)}
+small{color:#ffdb62;background:none}
+#options{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%;text-align:left}
+label{font-size:11px;letter-spacing:1px;color:#b3c5da}
+select{display:block;background:#273655;color:white;border:1px solid #566481;font:bold 14px system-ui;border-radius:8px;padding:9px 4px;width:100%;margin-top:3px}
+#go{width:100%;margin:6px 0}
+#info{font-size:14px;line-height:1.5}
+#goal{position:fixed;top:70px;left:50%;transform:translateX(-50%);background:#09172dc9;border-radius:9px;padding:7px 12px;white-space:nowrap;color:#ffdf7a}
+#sound,#back{padding:9px;font-size:13px}
+footer{justify-content:space-between;padding:0 3%;gap:4px}
+footer button{min-width:0;padding:10px;font-size:14px}
+footer button:nth-child(3){margin-left:auto}
+header{gap:4px;font-size:clamp(12px,2vw,16px)}
+@media(max-width:650px){section{left:50%;transform:translate(-50%,-50%);padding:16px}}
+@media(max-height:500px){section{padding:10px;width:min(94%,460px)}h1 br,small{display:none}h1{font-size:27px}#options{gap:4px}#go{padding:9px}#goal{top:53px}header{padding:5px}}
+header{padding-top:max(12px,env(safe-area-inset-top))}footer{bottom:max(3%,env(safe-area-inset-bottom))}#goal{top:max(66px,calc(52px + env(safe-area-inset-top)))}
 </style>
 <canvas></canvas>
-<header hidden><span id="stats"></span><span id="points"></span><button id="pause">Ⅱ</button></header>
-<section><small>CHENNAI &nbsp; / &nbsp; ECR 01</small><h1>HIGHWAY<br><em>RUSH INDIA</em></h1><span id="info">Endless ride • Close passes earn coins</span><button id="go">START RIDE ➜</button></section>
-<footer hidden><button data-k="ArrowLeft">◀</button><button data-k="ArrowRight">▶</button><button data-k="ArrowDown">Brake</button><button data-k="Space">Nitro</button></footer>
+<header hidden><span id="stats"></span><span id="points"></span><button id="pause" aria-label="Pause">Ⅱ</button><div id="goal"></div></header>
+<section><small>INDIA &nbsp; / &nbsp; ROAD SERIES</small><h1>HIGHWAY <br><em>RUSH INDIA</em></h1>
+<div id="options">
+<label>MODE<select id="race"><option>Endless</option><option>Time attack</option><option>Police chase</option><option>Career</option><option>Free ride</option></select></label>
+<label>ROUTE<select id="route"><option>Chennai ECR</option><option>Bengaluru</option><option>Ooty hills</option><option>Kerala coast</option><option>NH 44</option></select></label>
+<label>WEATHER<select id="weather"><option>Sunset</option><option>Day</option><option>Night</option><option>Rain</option><option>Fog</option></select></label>
+<label>GRAPHICS<select id="quality"><option>Balanced</option><option>Battery saver</option><option>High</option></select></label>
+</div>
+<span id="info"></span><button id="go">START RIDE ➜</button>
+<div><button id="sound">Sound on</button> <button id="back" hidden>Main menu</button></div></section>
+<footer hidden><button data-k="ArrowLeft">◀</button><button data-k="ArrowRight">▶</button><button data-k="ArrowDown">Brake</button><button data-k="KeyW">Wheelie</button><button data-k="Space">Nitro</button></footer>

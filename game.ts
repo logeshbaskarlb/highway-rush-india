@@ -11,17 +11,18 @@ const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true });
 const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(57, 1, 0.1, 230);
 scene.fog = new T.Fog(0xffd5b3, 45, 168);
-scene.add(new T.HemisphereLight(0xfff6ed, 0xb8a0bd, 1.75));
+const ambient = new T.HemisphereLight(0xfff6ed, 0xb8a0bd, 1.75);
+scene.add(ambient);
 const sun = new T.DirectionalLight(0xffe4bc, 2.1);
 sun.position.set(6, 8, 3);
 scene.add(sun);
 window.onresize = () => {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  dirty = true;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, [1.25, 0.85, 2][quality]));
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 };
-window.dispatchEvent(new Event('resize'));
 
 // Simulation uses metres, seconds and km/h on the speedometer.
 const fleet = [
@@ -49,39 +50,230 @@ const traffic = Array.from({ length: 12 }, (_, i) => ({
   z: 0,
   lane: 0,
   passed: false,
+  decided: false,
+  dest: 0,
+  speed: [36, 42, 38, 51, 48][i % 5],
 }));
 try {
   best = Number(localStorage.ecrBest) || 0;
 } catch {}
+const select = (id: string) => $(id) as HTMLSelectElement;
+let race = 0,
+  route = 0,
+  weather = 0,
+  quality = 0,
+  stage = 0,
+  muted = false;
+let elapsed = 0,
+  lift = 0,
+  lead = 35,
+  dirty = true;
+const routes = [
+  'Chennai ECR',
+  'Bengaluru',
+  'Ooty hills',
+  'Kerala coast',
+  'NH 44',
+];
+const distances = [500, 750, 1000, 1250, 1500];
+function save() {
+  try {
+    localStorage.rush = JSON.stringify({
+      stage,
+      route,
+      race,
+      weather,
+      quality,
+      muted,
+    });
+  } catch {}
+}
+function restore() {
+  try {
+    const prefs = JSON.parse(localStorage.rush || '{}');
+    const option = (key: string, max = 4) =>
+      Number.isInteger(prefs[key]) && prefs[key] >= 0 && prefs[key] <= max
+        ? prefs[key]
+        : 0;
+    stage = option('stage', 5);
+    muted = !!prefs.muted;
+    for (const id of ['race', 'route', 'weather', 'quality'])
+      select('#' + id).selectedIndex = option(id, id === 'quality' ? 2 : 4);
+  } catch {}
+}
+function configure() {
+  race = select('#race').selectedIndex;
+  route = select('#route').selectedIndex;
+  weather = select('#weather').selectedIndex;
+  quality = select('#quality').selectedIndex;
+  select('#route').disabled = race === 3;
+  if (race === 3) {
+    route = stage % 5;
+    select('#route').selectedIndex = route;
+  }
+  $('#info').textContent = [
+    'Close passes earn 5 coins. Beat ' + best + ' m.',
+    'Cover 1,500 m in 60 seconds.',
+    'Escape over 2 km. Keep your lead above zero.',
+    (stage === 5 ? 'Tour complete! Replay' : 'Stage ' + (stage + 1) + '/5') +
+      ' · ' +
+      routes[route] +
+      ' · ' +
+      distances[route] +
+      ' m',
+    'No traffic or timer. Hold W to wheelie above 55 km/h.',
+  ][race];
+  $('#sound').textContent = muted ? 'Sound off' : 'Sound on';
+  applyScene();
+  save();
+}
+let audio: AudioContext,
+  engine: OscillatorNode,
+  siren: OscillatorNode,
+  volume: GainNode,
+  alarm: GainNode;
+function soundStart() {
+  if (muted || !window.AudioContext) return;
+  try {
+    if (!audio) {
+      audio = new AudioContext();
+      volume = audio.createGain();
+      volume.gain.value = 0;
+      alarm = audio.createGain();
+      alarm.gain.value = 0;
+      const filter = audio.createBiquadFilter();
+      filter.frequency.value = 450;
+      engine = audio.createOscillator();
+      engine.type = 'sawtooth';
+      engine.connect(filter).connect(volume).connect(audio.destination);
+      engine.start();
+      siren = audio.createOscillator();
+      siren.connect(alarm).connect(audio.destination);
+      siren.start();
+    }
+    void audio.resume();
+  } catch {}
+}
+function soundUpdate() {
+  if (!engine) return;
+  const active = !muted && mode === 'ride',
+    t = audio.currentTime;
+  engine.frequency.setTargetAtTime(
+    42 + v * 0.44 + (v % 42) * 1.2 + (boost ? 38 : 0),
+    t,
+    0.045,
+  );
+  volume.gain.setTargetAtTime(active ? (boost ? 0.17 : 0.105) : 0, t, 0.04);
+  siren.frequency.setTargetAtTime(730 + 210 * Math.sin(elapsed * 7), t, 0.03);
+  alarm.gain.setTargetAtTime(active && race === 2 ? 0.035 : 0, t, 0.04);
+}
+function effect(hz: number) {
+  if (!audio || muted) return;
+  const osc = audio.createOscillator(),
+    g = audio.createGain(),
+    t = audio.currentTime;
+  osc.type = hz < 200 ? 'sawtooth' : 'sine';
+  osc.frequency.value = hz;
+  osc.frequency.exponentialRampToValueAtTime(hz * 0.38, t + 0.24);
+  g.gain.value = 0.13;
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+  osc.connect(g).connect(audio.destination);
+  osc.start();
+  osc.stop(t + 0.25);
+}
+function display() {
+  const ride = mode === 'ride';
+  $('section').hidden = ride;
+  $('header').hidden = $('footer').hidden = !ride;
+  $('#options').hidden = mode !== 'ready';
+  $('#back').hidden = mode === 'ready';
+  dirty = true;
+  soundUpdate();
+}
 function reset() {
-  x = d = v = coins = lean = lateral = pitch = 0;
+  x = d = v = coins = lean = lateral = pitch = elapsed = lift = 0;
+  lead = 35;
   n = 100;
   boost = false;
+  keys = {};
   traffic.forEach((car, i) => {
     car.z = [16, 33, 50, 67][i] ?? i * 22;
-    car.lane = [-1, 1, 0, -1, 1, 0][i % 6];
+    car.dest = car.lane = [-1, 1, 0, -1, 1, 0][i % 6];
     car.passed = false;
+    car.decided = false;
   });
 }
-reset();
+function finish(reason: string, won = false) {
+  mode = 'over';
+  keys = {};
+  if (race === 0) {
+    best = Math.max(best, Math.floor(d));
+    try {
+      localStorage.ecrBest = best;
+    } catch {}
+  }
+  if (race === 3 && won) {
+    stage = route + 1;
+    save();
+  }
+  $('#info').textContent =
+    reason +
+    ' · ' +
+    Math.floor(d) +
+    ' m · ' +
+    coins +
+    ' coins' +
+    (race === 0 ? ' · Best ' + best + ' m' : '');
+  $('#go').textContent =
+    race === 3 && won
+      ? stage === 5
+        ? 'REPLAY TOUR'
+        : 'NEXT STAGE'
+      : 'RIDE AGAIN';
+  effect(won ? 920 : 120);
+  display();
+}
 function toggle() {
   if (mode === 'ride') {
     mode = 'paused';
     keys = {};
-    $('#info').textContent = Math.floor(d) + ' m • Ride paused';
+    $('#info').textContent = Math.floor(d) + ' m · Ride paused';
     $('#go').textContent = 'RESUME ➜';
   } else {
-    if (mode !== 'paused') reset();
+    if (mode !== 'paused') {
+      if (race === 3) {
+        route = stage % 5;
+        applyScene();
+      }
+      reset();
+    }
     mode = 'ride';
+    last = performance.now();
+    soundStart();
   }
-  $('section').hidden = mode === 'ride';
-  $('header').hidden = mode !== 'ride';
-  $('footer').hidden = mode !== 'ride';
+  display();
 }
+$('#back').onclick = () => {
+  mode = 'ready';
+  reset();
+  configure();
+  $('#go').textContent = 'START RIDE ➜';
+  display();
+};
+$('#sound').onclick = () => {
+  muted = !muted;
+  save();
+  $('#sound').textContent = muted ? 'Sound off' : 'Sound on';
+  soundUpdate();
+};
+for (const id of ['#race', '#route', '#weather', '#quality'])
+  select(id).onchange = configure;
 $('#go').onclick = $('#pause').onclick = toggle;
 window.onkeydown = (e) => {
   if (
+    (e.target instanceof HTMLSelectElement && mode !== 'ride') ||
     ![
+      'KeyW',
       'ArrowLeft',
       'ArrowRight',
       'ArrowDown',
@@ -97,6 +289,9 @@ window.onkeydown = (e) => {
   else keys[e.code] = true;
 };
 window.onkeyup = (e) => (keys[e.code] = false);
+document.onvisibilitychange = () => {
+  if (document.hidden && mode === 'ride') toggle();
+};
 window.onblur = () => {
   keys = {};
   if (mode === 'ride') toggle();
@@ -117,48 +312,103 @@ function tick(dt: number) {
   const target = brake ? 54 : boost ? 205 : Math.min(160, 108 + d / 45);
   const acceleration = T.MathUtils.clamp(
     (target - v) * 0.65,
-    brake ? -34 : -13,
+    brake ? (weather === 3 ? -24 : -34) : -13,
     boost ? 35 : 23,
   );
   v += dt * acceleration;
   pitch += (-acceleration * 0.0015 - pitch) * dt * 7;
   const grip = Math.min(1, v / 38);
-  lateral += T.MathUtils.clamp(steer * 6.6 * grip - lateral, -19 * dt, 19 * dt);
+  lateral += T.MathUtils.clamp(
+    steer * 6.6 * grip * (1 - lift * 0.65) * (weather === 3 ? 0.83 : 1) -
+      lateral,
+    -19 * dt,
+    19 * dt,
+  );
   x = T.MathUtils.clamp(x + lateral * dt, -4.85, 4.85);
   if (Math.abs(x) >= 4.85) lateral = 0;
   lean += (-lateral * 0.075 - lean) * dt * 9;
   d += (v * dt) / 3.6;
-  for (const car of traffic) {
-    // A shared convoy speed preserves safe spacing across lane changes at respawn.
-    car.z -= ((v - 42) * dt) / 3.6;
-    const clearance = Math.abs(car.lane * 3.6 - x) - car.width / 2 - 0.38;
-    const reach = car.length / 2 + 1;
-    if (Math.abs(car.z) < reach && clearance < 0) {
-      mode = 'over';
-      best = Math.max(best, Math.floor(d));
-      try {
-        localStorage.ecrBest = best;
-      } catch {}
-      $('#info').textContent =
-        Math.floor(d) + ' m • ' + coins + ' coins • Best ' + best + ' m';
-      $('#go').textContent = 'RIDE AGAIN ➜';
-      $('section').hidden = false;
-      $('header').hidden = $('footer').hidden = true;
-      keys = {};
-      return;
-    }
-    if (car.z < -reach && !car.passed) {
-      coins += clearance < 0.85 ? 5 : 1;
-      car.passed = true;
-    }
-    if (car.z < -14) {
-      car.z += 264;
-      car.lane = Math.floor(Math.random() * 3) - 1;
-      car.passed = false;
-    }
+  elapsed += dt;
+  const wheelie = keys.KeyW && !brake && v > 55;
+  lift += ((wheelie ? 0.53 : 0) - lift) * dt * 6;
+  if (race === 1) {
+    if (d >= 1500)
+      return finish('Time attack won · ' + elapsed.toFixed(1) + ' s', true);
+    if (elapsed >= 60) return finish('Time up');
   }
+  if (race === 2) {
+    lead = T.MathUtils.clamp(
+      lead + (dt * (v - Math.min(166, elapsed * 17, 114 + d * 0.026))) / 3.6,
+      0,
+      75,
+    );
+    if (lead <= 0) return finish('Caught by patrol');
+    if (d >= 2000) return finish('Patrol escaped', true);
+  }
+  if (race === 3 && d >= distances[route])
+    return finish(route === 4 ? 'Tour complete' : 'Stage clear', true);
+  if (race !== 4)
+    for (const car of traffic) {
+      // Reserve adjacent lanes only at a distance, leaving a clear path past nearby traffic.
+      const ahead = traffic.find(
+        (other) =>
+          other !== car &&
+          other.z > car.z &&
+          other.z - car.z < 17 &&
+          (Math.abs(other.lane - car.lane) < 0.9 || other.dest === car.dest),
+      );
+      if (!car.decided && car.z < 100 && car.z > 68) {
+        car.decided = true;
+        const next = car.lane === 0 ? (Math.random() < 0.5 ? -1 : 1) : 0;
+        if (
+          (ahead || Math.random() < 0.35) &&
+          !traffic.some(
+            (other) =>
+              other !== car &&
+              Math.abs(other.z - car.z) < 23 &&
+              (other.dest === next || Math.abs(other.lane - next) < 0.95),
+          )
+        )
+          car.dest = next;
+      }
+      car.lane += T.MathUtils.clamp(car.dest - car.lane, -0.64 * dt, 0.64 * dt);
+      const speed = ahead
+        ? Math.min(
+            car.speed,
+            ahead.speed,
+            Math.max(0, (ahead.z - car.z - 10) * 6),
+          )
+        : car.speed;
+      car.z -= ((v - speed) * dt) / 3.6;
+      const clearance = Math.abs(car.lane * 3.6 - x) - car.width / 2 - 0.38;
+      const reach = car.length / 2 + 1;
+      if (Math.abs(car.z) < reach && clearance < 0) return finish('Collision');
+      if (car.z < -reach && !car.passed) {
+        coins += clearance < 0.85 ? 5 : 1;
+        car.passed = true;
+        if (clearance < 0.85) effect(1200);
+      }
+      if (car.z < -14) {
+        car.z = Math.max(205, ...traffic.map((o) => o.z)) + 22;
+        car.dest = car.lane = Math.floor(Math.random() * 3) - 1;
+        car.decided = car.passed = false;
+      }
+    }
+}
+function hud() {
   $('#stats').textContent = Math.round(v) + ' km/h · ' + Math.floor(d) + ' m';
   $('#points').textContent = '● ' + coins + '  ⚡ ' + Math.floor(n) + '%';
+  $('#goal').textContent = [
+    routes[route] + ' · Best ' + best + ' m',
+    Math.ceil(60 - elapsed) + ' s · ' + Math.ceil(1500 - d) + ' m left',
+    'Patrol ' +
+      Math.round(lead) +
+      ' m behind · ' +
+      Math.ceil(2000 - d) +
+      ' m left',
+    routes[route] + ' · ' + Math.ceil(distances[route] - d) + ' m left',
+    routes[route] + ' · Free ride',
+  ][race];
 }
 // Bake each rigid model into one vertex-coloured mesh.
 const material = new T.MeshLambertMaterial({
@@ -378,53 +628,187 @@ const segment = model((box) => {
 });
 const sections = Array.from({ length: 9 }, (_, i) => {
   const piece = segment.clone();
-  if (i % 3 === 0) {
-    const sign = label('ECR  ↑  Chennai', 4.5);
-    sign.position.set(-8.4, 2.6, 10);
-    piece.add(sign);
-    const pole = model((box) => box(dark, -8.4, 1.25, 9.94, 0.16, 2.7, 0.16));
-    piece.add(pole);
-  }
   scene.add(piece);
   return piece;
 });
+const landscapes = routes.map((name, i) => {
+  const group = new T.Group();
+  const mesh = model((box) => {
+    if (i === 0) box(0xffefd1, -9, 0.55, 6, 0.6, 1.1, 0.6);
+    if (i !== 0 && i !== 3) box(0x517949, 35, -0.08, 12, 56, 0.12, 24);
+    if (i === 1) {
+      for (let j = 0; j < 3; j++) {
+        const height = [19, 12, 24][j];
+        box(0x566783, 13, height / 2, j * 8, 7, height, 7);
+        for (let k = 2; k < height; k += 2)
+          box(0xffdc8a, 9.46, k, j * 8, 0.1, 0.65, 6);
+      }
+      box(0xaba69d, 7, 3, 10, 0.6, 6, 0.6);
+      box(0xccc2b1, 7, 6, 12, 2, 0.45, 24);
+    }
+    if (i === 2)
+      for (const s of sides) {
+        box(0x486653, s * 26, 1, 12, 21, 22, 24, 0.64 * s);
+        for (let k = 0; k < 4; k++)
+          for (let y = 0; y < 3; y++)
+            box(
+              0x184c38,
+              s * 10,
+              1 + y * 1.6,
+              k * 6,
+              3 - y * 0.8,
+              2,
+              3 - y * 0.8,
+            );
+      }
+    if (i === 3) {
+      box(0xffede0, 19, 0.66, 8, 2, 1.1, 7);
+      box(0xb86a30, 19, 1.64, 8, 2.6, 0.6, 6);
+      box(0x418158, -13, 1, 10, 5, 3, 24);
+    }
+    if (i === 4) {
+      box(0xf8db81, 12, 1.4, 8, 4, 2.8, 6);
+      box(0xe95931, 12, 2.94, 8, 5, 0.35, 7);
+      box(dark, 8, 3, 16, 0.12, 6, 0.12);
+      box(white, 7.2, 6, 16, 1.8, 0.16, 0.3);
+    }
+  });
+  group.add(mesh);
+  const sign = label(name + ' ↑', 4.6);
+  sign.position.set(-8.5, 2.4, 10);
+  group.add(sign);
+  group.add(model((box) => box(dark, -8.5, 1.2, 9.94, 0.14, 2.4, 0.14)));
+  return group;
+});
+const districts = sections.map(() => {
+  const g = new T.Group();
+  scene.add(g);
+  return g;
+});
+const drops = new Float32Array(450 * 6);
+for (let i = 0; i < drops.length; i += 6) {
+  drops[i] = drops[i + 3] = Math.random() * 22 - 11;
+  drops[i + 1] = Math.random() * 12;
+  drops[i + 4] = drops[i + 1] + 0.48;
+  drops[i + 2] = Math.random() * -30 + 5;
+  drops[i + 5] = drops[i + 2] - 0.36;
+}
+const rainGeo = new T.BufferGeometry();
+rainGeo.setAttribute('position', new T.BufferAttribute(drops, 3));
+const rain = new T.LineSegments(
+  rainGeo,
+  new T.LineBasicMaterial({
+    color: 0xc7eaff,
+    transparent: true,
+    opacity: 0.58,
+  }),
+);
+rain.frustumCulled = false;
+scene.add(rain);
+const police = vehicle('car');
+const beacon = new T.Mesh(
+  new T.BoxGeometry(1.3, 0.21, 0.43),
+  new T.MeshBasicMaterial(),
+);
+beacon.position.y = 1.6;
+police.add(beacon);
+scene.add(police);
+const headlight = new T.SpotLight(0xffefca, 340, 36, 0.47, 0.68, 1.3);
+scene.add(headlight, headlight.target);
+function applyScene() {
+  const night = weather === 2;
+  canvas.style.background = [
+    '',
+    'linear-gradient(#368acd,#c2ecff 43%)',
+    'linear-gradient(#04091b,#1d3258 45%)',
+    'linear-gradient(#435269,#8eabbc 46%)',
+    'linear-gradient(#a0b2bf,#d3dcda 43%)',
+  ][weather];
+  scene.fog = new T.Fog(
+    [0xffd5b3, 0xc2ecff, 0x1d3258, 0x8eabbc, 0xd3dcda][weather],
+    weather === 4 ? 6 : 36,
+    [168, 168, 105, 105, 67][weather],
+  );
+  sun.intensity = [2.1, 2.6, 0.12, 0.65, 1][weather];
+  ambient.intensity = night ? 0.62 : 1.75;
+  rain.visible = weather === 3;
+  headlight.visible = night;
+  districts.forEach((g) => {
+    g.clear();
+    g.add(landscapes[route].clone());
+  });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, [1.25, 0.85, 2][quality]));
+  dirty = true;
+}
+restore();
+reset();
+configure();
+display();
+window.dispatchEvent(new Event('resize'));
 function draw() {
+  headlight.position.set(x, 1.15, -1);
+  headlight.target.position.set(x, 0, -12);
+  rain.position.y = -((elapsed * 12) % 6);
+  police.visible = race === 2 && lead < 23;
+  police.position.set(x * 0.6, 0, 2.25 + lead * 0.11);
+  beacon.material.color.set(Math.floor(elapsed * 8) % 2 ? 0xff1427 : 0x087cff);
+  if (mode === 'ride') {
+    hud();
+    soundUpdate();
+  }
+
   const portrait = camera.aspect < 0.85;
-  camera.position.set(x * 0.78, portrait ? 3.55 : 2.95, portrait ? 7.6 : 5.35);
+  const chase = race === 2 ? Math.max(0, 1 - lead / 32) : 0;
+  camera.position.set(
+    x * 0.78,
+    (portrait ? 3.55 : 2.95) + chase * 2,
+    (portrait ? 7.6 : 5.35) + chase * 6,
+  );
   camera.lookAt(x * 0.82, 1, -11);
   camera.fov = boost ? 64 : 57;
   camera.updateProjectionMatrix();
-  rider.position.x = x;
+  rider.position.set(x, 0.7 * Math.sin(lift), 0);
   rider.rotation.set(
-    pitch,
+    pitch + lift,
     -Math.atan2(lateral, Math.max(12, v / 3.6)),
     lean,
     'YXZ',
   );
   shadows[0].position.set(x, 0.033, 0);
   shadows[0].scale.set(0.58, 1.28, 1);
-  sections.forEach(
-    (piece, i) => (piece.position.z = ((d + 24 * i) % 216) - 200),
-  );
+  sections.forEach((piece, i) => {
+    const z = ((d + 24 * i) % 216) - 200;
+    piece.position.z = districts[i].position.z = z;
+    piece.visible = districts[i].visible =
+      z < 12 && z > -(quality === 1 ? 130 : 200);
+  });
   traffic.forEach(({ z, lane, width, length }, i) => {
     const car = cars[i],
       s = shadows[i + 1];
-    car.visible = s.visible = z < 165 && z > -length / 2 - 1.5;
+    car.visible = s.visible = race !== 4 && z < 165 && z > -length / 2 - 1.5;
     car.position.set(lane * 3.6, 0, -z);
+    car.rotation.y = (lane - traffic[i].dest) * 0.15;
     s.position.set(car.position.x, 0.032, -z);
     s.scale.set(width * 0.66, length * 0.66, 1);
   });
   renderer.render(scene, camera);
 }
 function frame(now: number) {
-  let dt = Math.min(0.1, (now - last) / 1000);
+  if (quality === 1 && now - last < 32) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  let dt = T.MathUtils.clamp((now - last) / 1000, 0, 0.1);
   last = now;
   while (mode === 'ride' && dt > 0) {
     const step = Math.min(dt, 1 / 90);
     tick(step);
     dt -= step;
   }
-  draw();
+  if (dirty || mode === 'ride') {
+    draw();
+    dirty = false;
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
