@@ -1,0 +1,22 @@
+{
+  "name": "highway-rush-india",
+  "version": "1.0.0",
+  "description": "An offline arcade motorcycle ride on a fictional stretch of Chennai's East Coast Road. Open index.html in a modern browser. No build, server or network connection required.",
+  "scripts": {
+    "test": "node test.cjs",
+    "build": "tsc && node build.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "commonjs",
+  "dependencies": {
+    "esbuild": "^0.25.12",
+    "three": "^0.180.0"
+  },
+  "private": true,
+  "devDependencies": {
+    "@types/three": "^0.180.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3"
+  }
+}
